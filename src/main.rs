@@ -84,9 +84,7 @@ fn dispatch_inner(cli: Cli, json_mode: bool) -> Result<i32, Error> {
         Command::Preview { ref path } => {
             commands::view_command(std::slice::from_ref(path), &cli, true)
         }
-        Command::Render { .. } => Err(Error::internal(
-            "protocol artifact rendering lands in cycle 4 (not built in this slice)",
-        )),
+        Command::Render { to, ref path } => commands::render_command(to, path, &cli),
         Command::InstallHooks { .. } | Command::UninstallHooks { .. } => Err(Error::internal(
             "shell hooks land in cycle 5 (not built in this slice)",
         )),

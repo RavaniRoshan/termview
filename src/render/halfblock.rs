@@ -62,6 +62,7 @@ impl RenderBackend for HalfblockBackend {
             width_cells: Some(width),
             height_cells: Some(height / 2),
             warnings: Vec::new(),
+            png_data: None,
         })
     }
 }
@@ -115,6 +116,8 @@ mod tests {
             color_mode,
             background: [0, 0, 0],
             max_output_bytes: 1024 * 1024,
+            agent_limited: false,
+            agent_max_bytes: 2 * 1024 * 1024,
         }
     }
 

@@ -336,7 +336,7 @@ pub fn detect(env: &dyn Env, opts: &DetectOptions) -> Result<CapabilityReport, E
         result.confidence = Confidence::High;
         result.reason = Reason::AgentGraphics;
         result.warnings.push(
-            "AGENT_GRAPHICS=kitty: emitting Kitty graphics to a non-TTY stream for agent extraction."
+            "Kitty agent mode: emitting Kitty graphics to a non-TTY stream for agent extraction."
                 .to_string(),
         );
         return Ok(result);

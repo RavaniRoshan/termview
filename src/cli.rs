@@ -35,7 +35,11 @@ pub enum Command {
     /// Run diagnostics and print suggested fixes.
     Doctor,
     /// Emit raw protocol bytes to stdout for pipelines and artifacts.
-    Render { to: ProtocolArg, path: PathBuf },
+    Render {
+        #[arg(long)]
+        to: ProtocolArg,
+        path: PathBuf,
+    },
     /// Exit 0 if the path looks like a supported image.
     IsImage { path: PathBuf },
     /// Install opt-in shell hooks.

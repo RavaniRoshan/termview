@@ -2,7 +2,7 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::cli::{Cli, parse_cell_pixels, parse_hex_color};
+use crate::cli::{Cli, ColorDepth, ProtocolArg, parse_cell_pixels, parse_hex_color};
 use crate::detect::{DetectOptions, detect_process};
 use crate::error::Error;
 use crate::image::{Format, Limits, load_rgba, parse_header};
@@ -169,11 +169,15 @@ pub fn view_command(paths: &[PathBuf], cli: &Cli, preview: bool) -> Result<i32, 
     };
     let color_mode =
         ColorMode::from_options(ansi_enabled, cli.global.colors, capability.color_depth)?;
+    let agent_limited =
+        !std::io::stdout().is_terminal() && capability.protocol == crate::detect::Protocol::Kitty;
     let render_options = RenderOptions {
         geometry,
         color_mode,
         background: parse_hex_color(&cli.global.background)?,
         max_output_bytes: cli.global.max_output_bytes,
+        agent_limited,
+        agent_max_bytes: cli.global.max_agent_bytes,
     };
     let backend = select_backend(capability.protocol)?;
     let limits = Limits::new(cli.global.max_bytes, cli.global.max_pixels);
@@ -187,6 +191,11 @@ pub fn view_command(paths: &[PathBuf], cli: &Cli, preview: bool) -> Result<i32, 
         }
         let image = load_rgba(path, &limits)?;
         let report = render_limited(backend.as_ref(), &image, &render_options, &mut out)?;
+        if !cli.global.quiet {
+            for warning in &report.warnings {
+                eprintln!("termview: warning: {}", sanitize_text(warning));
+            }
+        }
         if cli.global.verbose {
             eprintln!(
                 "termview: {}: {} -> {}x{} cells ({} bytes)",
@@ -196,6 +205,13 @@ pub fn view_command(paths: &[PathBuf], cli: &Cli, preview: bool) -> Result<i32, 
                 report.height_cells.unwrap_or(0),
                 report.bytes_written
             );
+        }
+        if let Some(emit_png) = &cli.global.emit_png {
+            let png = match report.png_data {
+                Some(bytes) => bytes,
+                None => encode_png(&render_options.geometry.fit_pixels(&image.rgba))?,
+            };
+            write_output_file(emit_png, &png)?;
         }
         if cli.global.metadata_out.is_some() {
             let terminal = capability.to_json_report().terminal;
@@ -211,9 +227,101 @@ pub fn view_command(paths: &[PathBuf], cli: &Cli, preview: bool) -> Result<i32, 
         } else {
             serde_json::to_string(&sidecar_reports)?
         };
-        std::fs::write(metadata_out, payload)?;
+        write_output_file(metadata_out, payload.as_bytes())?;
     }
     Ok(0)
+}
+
+/// Artifact mode: emit deterministic protocol bytes without capability detection.
+pub fn render_command(to: ProtocolArg, path: &Path, cli: &Cli) -> Result<i32, Error> {
+    let protocol = match to {
+        ProtocolArg::Kitty => crate::detect::Protocol::Kitty,
+        ProtocolArg::Halfblock => crate::detect::Protocol::Halfblock,
+        ProtocolArg::None | ProtocolArg::Auto => {
+            return Err(Error::usage(
+                "render --to requires an explicit protocol: kitty or halfblock",
+            ));
+        }
+        other => {
+            return Err(Error::protocol_unavailable(format!(
+                "artifact protocol '{}' is not implemented in v0.1; available: kitty, halfblock",
+                other.as_str()
+            )));
+        }
+    };
+    let cell_pixels = match &cli.global.cell_pixels {
+        Some(spec) => Some(parse_cell_pixels(spec)?),
+        None => None,
+    };
+    let geometry = Geometry::new(
+        terminal_size(),
+        cell_pixels,
+        cli.global.width,
+        cli.global.height,
+        cli.global.fit,
+        false,
+    );
+    let ansi_enabled = cli.global.ansi != crate::cli::AnsiMode::Never;
+    let requested_depth = match cli.global.colors {
+        ColorDepth::Auto => ColorDepth::Truecolor,
+        other => other,
+    };
+    let color_mode = ColorMode::from_options(
+        ansi_enabled,
+        requested_depth,
+        crate::detect::capabilities::ColorDepthChoice::Truecolor,
+    )?;
+    let options = RenderOptions {
+        geometry,
+        color_mode,
+        background: parse_hex_color(&cli.global.background)?,
+        max_output_bytes: cli.global.max_output_bytes,
+        agent_limited: false,
+        agent_max_bytes: cli.global.max_agent_bytes,
+    };
+    let limits = Limits::new(cli.global.max_bytes, cli.global.max_pixels);
+    let image = load_rgba(path, &limits)?;
+    let backend = select_backend(protocol)?;
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    let report = render_limited(backend.as_ref(), &image, &options, &mut out)?;
+    out.flush().map_err(Error::from_io)?;
+    if let Some(emit_png) = &cli.global.emit_png {
+        let png = match report.png_data {
+            Some(bytes) => bytes,
+            None => encode_png(&options.geometry.fit_pixels(&image.rgba))?,
+        };
+        write_output_file(emit_png, &png)?;
+    }
+    Ok(0)
+}
+
+fn encode_png(img: &image::RgbaImage) -> Result<Vec<u8>, Error> {
+    use image::{ExtendedColorType, ImageEncoder};
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(
+            img.as_raw(),
+            img.width(),
+            img.height(),
+            ExtendedColorType::Rgba8,
+        )
+        .map_err(|e| Error::render(format!("PNG encoding failed: {e}")))?;
+    Ok(out)
+}
+
+fn write_output_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(Error::new(
+            crate::error::ErrorKind::Internal,
+            "symlink_output",
+            "refusing to write through a symlink",
+        ));
+    }
+    std::fs::write(path, bytes)?;
+    Ok(())
 }
 
 fn human_summary(paths: &[PathBuf], cli: &Cli) -> Result<i32, Error> {
