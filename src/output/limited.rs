@@ -22,10 +22,6 @@ impl<W: Write> LimitedWriter<W> {
         self.written
     }
 
-    pub fn into_inner(self) -> W {
-        self.inner
-    }
-
     fn limit_error(&self) -> io::Error {
         io::Error::other(Error::limit(format!(
             "encoded output exceeded --max-output-bytes ({})",

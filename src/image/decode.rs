@@ -3,13 +3,15 @@ use std::path::Path;
 use image::ImageReader;
 
 use crate::error::Error;
-use crate::image::header::{Header, parse_header};
+use crate::image::header::parse_header;
 use crate::image::limits::Limits;
 
 #[derive(Debug, Clone)]
 pub struct RenderImage {
     pub rgba: image::RgbaImage,
-    pub header: Header,
+    /// Original PNG bytes, used for lossless pass-through when no resize is needed.
+    pub original_png: Option<Vec<u8>>,
+    pub orientation: u16,
 }
 
 /// Decode the first frame to RGBA8 after validating header dimensions and
@@ -33,7 +35,17 @@ pub fn load_rgba(path: &Path, limits: &Limits) -> Result<RenderImage, Error> {
 
     let rgba = decoded.to_rgba8();
     limits.check_dimensions(rgba.width(), rgba.height())?;
-    Ok(RenderImage { rgba, header })
+    let original_png =
+        if header.format == crate::image::Format::Png && header.orientation.unwrap_or(1) == 1 {
+            std::fs::read(path).ok()
+        } else {
+            None
+        };
+    Ok(RenderImage {
+        rgba,
+        original_png,
+        orientation: header.orientation.unwrap_or(1),
+    })
 }
 
 #[cfg(test)]

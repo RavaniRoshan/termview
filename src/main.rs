@@ -1,10 +1,8 @@
-// Cycle 0 defines the full CLI/error surface ahead of the slices that consume it.
-#![allow(dead_code)]
-
 mod cli;
 mod commands;
 mod detect;
 mod error;
+mod hooks;
 mod image;
 mod output;
 mod platform;
@@ -85,9 +83,22 @@ fn dispatch_inner(cli: Cli, json_mode: bool) -> Result<i32, Error> {
             commands::view_command(std::slice::from_ref(path), &cli, true)
         }
         Command::Render { to, ref path } => commands::render_command(to, path, &cli),
-        Command::InstallHooks { .. } | Command::UninstallHooks { .. } => Err(Error::internal(
-            "shell hooks land in cycle 5 (not built in this slice)",
-        )),
+        Command::InstallHooks {
+            shell,
+            dry_run,
+            force,
+        } => {
+            let paths = hooks::HookPaths::resolve();
+            let message = hooks::install(shell, dry_run, force, &paths)?;
+            println!("{message}");
+            Ok(0)
+        }
+        Command::UninstallHooks { shell, dry_run } => {
+            let paths = hooks::HookPaths::resolve();
+            let message = hooks::uninstall(shell, dry_run, &paths)?;
+            println!("{message}");
+            Ok(0)
+        }
     }
 }
 

@@ -40,11 +40,6 @@ impl Error {
         }
     }
 
-    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
-        self.detail = Some(detail.into());
-        self
-    }
-
     pub fn usage(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Usage, "usage_error", message)
     }

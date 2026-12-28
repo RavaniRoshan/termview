@@ -38,9 +38,20 @@ pub fn calculate_fit(src: (u32, u32), box_size: (u32, u32), fit: FitMode) -> (u3
 }
 
 pub fn resize_rgba(img: &RgbaImage, box_size: (u32, u32), fit: FitMode) -> RgbaImage {
+    resize_rgba_with_filter(img, box_size, fit, false)
+}
+
+/// `fast` selects Triangle filtering, which is preferable when the terminal
+/// performs a second scaling pass (Kitty/iTerm2/Sixel) or when latency matters.
+pub fn resize_rgba_with_filter(
+    img: &RgbaImage,
+    box_size: (u32, u32),
+    fit: FitMode,
+    fast: bool,
+) -> RgbaImage {
     let fitted = calculate_fit((img.width(), img.height()), box_size, fit);
     let downscaling = fitted.0 < img.width() || fitted.1 < img.height();
-    let filter = if downscaling {
+    let filter = if downscaling && !fast {
         FilterType::Lanczos3
     } else {
         FilterType::Triangle

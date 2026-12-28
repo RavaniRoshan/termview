@@ -23,6 +23,10 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_System_Console"] }
 
+[[bench]]
+name = "render_bench"
+harness = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

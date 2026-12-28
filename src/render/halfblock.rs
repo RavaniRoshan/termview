@@ -93,7 +93,6 @@ fn encode_color(rgb: [u8; 3], mode: color::ColorMode, foreground: bool) -> Strin
 mod tests {
     use super::*;
     use crate::cli::FitArg;
-    use crate::image::{Format, Header};
     use crate::platform::TerminalSize;
     use crate::render::geometry::Geometry;
     use crate::render::render_limited;
@@ -124,15 +123,8 @@ mod tests {
     fn image() -> RenderImage {
         RenderImage {
             rgba: image::RgbaImage::from_pixel(40, 20, image::Rgba([255, 0, 0, 255])),
-            header: Header {
-                format: Format::Png,
-                width: 40,
-                height: 20,
-                animated: Some(false),
-                frames: Some(1),
-                has_alpha: Some(true),
-                orientation: Some(1),
-            },
+            original_png: None,
+            orientation: 1,
         }
     }
 

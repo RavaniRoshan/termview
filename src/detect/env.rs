@@ -48,11 +48,6 @@ impl MapEnv {
             is_wsl: false,
         }
     }
-
-    pub fn wsl(mut self) -> Self {
-        self.is_wsl = true;
-        self
-    }
 }
 
 #[cfg(test)]

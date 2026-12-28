@@ -5,7 +5,7 @@ use base64::engine::general_purpose::STANDARD;
 use image::{ExtendedColorType, ImageEncoder, RgbaImage};
 
 use crate::error::Error;
-use crate::image::{RenderImage, resize_rgba};
+use crate::image::{RenderImage, resize_rgba_with_filter};
 use crate::render::{RenderBackend, RenderOptions, RenderReport, geometry};
 
 const KITTY_CHUNK_B64: usize = 4096; // must be a multiple of 4 for non-final chunks
@@ -28,8 +28,37 @@ impl RenderBackend for KittyBackend {
         } else {
             options.max_output_bytes
         };
-        let (png, resized, downscaled) = encode_png_within_budget(&image.rgba, options, budget)?;
-        let (cols, rows) = cell_placement(&resized, &options.geometry);
+        let box_size = (
+            (options.geometry.cells_w * options.geometry.cell_w).max(1),
+            (options.geometry.cells_h * options.geometry.cell_h).max(1),
+        );
+        let (png, cols, rows, downscaled, dims) = if image.orientation == 1
+            && options.geometry.fit != crate::image::FitMode::Exact
+            && image.rgba.width() <= box_size.0
+            && image.rgba.height() <= box_size.1
+            && let Some(original) = &image.original_png
+            && apc_cost(original.len()) <= budget
+        {
+            let (cols, rows) = cell_placement(&image.rgba, &options.geometry);
+            (
+                original.clone(),
+                cols,
+                rows,
+                false,
+                (image.rgba.width(), image.rgba.height()),
+            )
+        } else {
+            let (png, resized, downscaled) =
+                encode_png_within_budget(&image.rgba, options, budget)?;
+            let (cols, rows) = cell_placement(&resized, &options.geometry);
+            (
+                png,
+                cols,
+                rows,
+                downscaled,
+                (resized.width(), resized.height()),
+            )
+        };
 
         let b64 = STANDARD.encode(&png);
         let chunks: Vec<&[u8]> = b64.as_bytes().chunks(KITTY_CHUNK_B64).collect();
@@ -54,9 +83,7 @@ impl RenderBackend for KittyBackend {
         if downscaled {
             warnings.push(format!(
                 "image downscaled to {}x{} px to stay within the agent payload cap ({} bytes)",
-                resized.width(),
-                resized.height(),
-                budget
+                dims.0, dims.1, budget
             ));
         }
         Ok(RenderReport {
@@ -116,10 +143,11 @@ fn encode_png_within_budget(
         downscaled = true;
         let nw = ((target.width() as f64) * 0.8).floor() as u32;
         let nh = ((target.height() as f64) * 0.8).floor() as u32;
-        target = resize_rgba(
+        target = resize_rgba_with_filter(
             source,
             (nw.max(1), nh.max(1)),
             crate::image::FitMode::Contain,
+            true,
         );
     }
 }
@@ -166,18 +194,10 @@ mod tests {
     }
 
     fn render_image(w: u32, h: u32) -> RenderImage {
-        let rgba = RgbaImage::from_pixel(w, h, image::Rgba([10, 20, 30, 255]));
         RenderImage {
-            header: crate::image::Header {
-                format: crate::image::Format::Png,
-                width: w,
-                height: h,
-                animated: Some(false),
-                frames: Some(1),
-                has_alpha: Some(true),
-                orientation: Some(1),
-            },
-            rgba,
+            rgba: RgbaImage::from_pixel(w, h, image::Rgba([10, 20, 30, 255])),
+            original_png: None,
+            orientation: 1,
         }
     }
 
@@ -211,16 +231,9 @@ mod tests {
             *p = image::Rgba([(state >> 16) as u8, (state >> 8) as u8, state as u8, 255]);
         }
         let img = RenderImage {
-            header: crate::image::Header {
-                format: crate::image::Format::Png,
-                width: 300,
-                height: 200,
-                animated: Some(false),
-                frames: Some(1),
-                has_alpha: Some(false),
-                orientation: Some(1),
-            },
             rgba,
+            original_png: None,
+            orientation: 1,
         };
         let opts = options(8 * 1024 * 1024, 2 * 1024 * 1024, false);
         let mut out = Vec::new();

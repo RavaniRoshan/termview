@@ -106,17 +106,6 @@ pub enum ColorDepth {
     Truecolor,
 }
 
-impl ColorDepth {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::C16 => "16",
-            Self::C256 => "256",
-            Self::Truecolor => "truecolor",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 #[value(rename_all = "lowercase")]
 pub enum AnsiMode {

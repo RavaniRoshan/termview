@@ -1,5 +1,5 @@
 use crate::cli::FitArg;
-use crate::image::{FitMode, calculate_fit, resize_rgba};
+use crate::image::{FitMode, calculate_fit, resize_rgba, resize_rgba_with_filter};
 use crate::platform::TerminalSize;
 
 pub const DEFAULT_CELL_WIDTH: u32 = 8;
@@ -75,7 +75,7 @@ impl Geometry {
             (self.cells_w * self.cell_w).max(1),
             (self.cells_h * self.cell_h).max(1),
         );
-        resize_rgba(img, box_size, self.fit)
+        resize_rgba_with_filter(img, box_size, self.fit, true)
     }
 }
 
