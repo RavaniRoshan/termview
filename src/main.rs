@@ -7,6 +7,8 @@ mod detect;
 mod error;
 mod image;
 mod output;
+mod platform;
+mod render;
 
 use clap::Parser;
 use cli::{Cli, Command};
@@ -78,9 +80,10 @@ fn dispatch_inner(cli: Cli, json_mode: bool) -> Result<i32, Error> {
             commands::is_image_command(path, &cli)?;
             Ok(0)
         }
-        Command::View { .. } | Command::Preview { .. } => Err(Error::internal(
-            "character rendering lands in cycle 3 (not built in this slice)",
-        )),
+        Command::View { ref paths } => commands::view_command(paths, &cli, false),
+        Command::Preview { ref path } => {
+            commands::view_command(std::slice::from_ref(path), &cli, true)
+        }
         Command::Render { .. } => Err(Error::internal(
             "protocol artifact rendering lands in cycle 4 (not built in this slice)",
         )),

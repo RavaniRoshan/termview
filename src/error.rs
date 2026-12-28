@@ -81,6 +81,14 @@ impl Error {
         Self::new(ErrorKind::Internal, "internal_error", message)
     }
 
+    /// Preserve a structured `Error` carried inside an `io::Error` by a writer.
+    pub fn from_io(err: std::io::Error) -> Self {
+        if let Some(inner) = err.get_ref().and_then(|r| r.downcast_ref::<Error>()) {
+            return inner.clone();
+        }
+        Self::io(err.to_string())
+    }
+
     pub fn exit_code(&self) -> i32 {
         match self.kind {
             ErrorKind::Usage => EXIT_USAGE,

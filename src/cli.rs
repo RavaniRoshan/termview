@@ -95,7 +95,9 @@ pub enum FitArg {
 #[value(rename_all = "lowercase")]
 pub enum ColorDepth {
     Auto,
+    #[value(name = "16")]
     C16,
+    #[value(name = "256")]
     C256,
     Truecolor,
 }
@@ -161,6 +163,9 @@ pub struct GlobalArgs {
     /// Override terminal cell size as WxH pixels.
     #[arg(long, global = true)]
     pub cell_pixels: Option<String>,
+    /// Background color (RRGGBB) for alpha compositing in character fallback.
+    #[arg(long, global = true, default_value = "000000")]
+    pub background: String,
     /// Emit JSON metadata; implies metadata mode.
     #[arg(long, global = true)]
     pub json: bool,
@@ -237,8 +242,23 @@ impl GlobalArgs {
         if let Some(spec) = &self.cell_pixels {
             parse_cell_pixels(spec)?;
         }
+        parse_hex_color(&self.background)?;
         Ok(())
     }
+}
+
+pub fn parse_hex_color(spec: &str) -> Result<[u8; 3], crate::error::Error> {
+    let hex = spec.strip_prefix('#').unwrap_or(spec);
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(crate::error::Error::usage(
+            "--background expects a 6-digit hex color, e.g. 1e1e2e",
+        ));
+    }
+    Ok([
+        u8::from_str_radix(&hex[0..2], 16).unwrap(),
+        u8::from_str_radix(&hex[2..4], 16).unwrap(),
+        u8::from_str_radix(&hex[4..6], 16).unwrap(),
+    ])
 }
 
 pub fn parse_cell_pixels(spec: &str) -> Result<(u32, u32), crate::error::Error> {

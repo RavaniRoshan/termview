@@ -1,12 +1,17 @@
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::cli::Cli;
+use crate::cli::{Cli, parse_cell_pixels, parse_hex_color};
 use crate::detect::{DetectOptions, detect_process};
 use crate::error::Error;
-use crate::image::{Format, Limits, parse_header};
+use crate::image::{Format, Limits, load_rgba, parse_header};
 use crate::output::json::{ImageInfo, RenderInfo, Report, SourceInfo, TerminalInfo, TimingInfo};
 use crate::output::sanitize::sanitize_text;
+use crate::platform::terminal_size;
+use crate::render::color::ColorMode;
+use crate::render::geometry::Geometry;
+use crate::render::{RenderOptions, render_limited, select_backend};
 
 pub fn metadata_command(paths: &[PathBuf], cli: &Cli) -> Result<i32, Error> {
     if paths.is_empty() {
@@ -120,4 +125,119 @@ fn build_metadata_report(
 pub fn is_image_command(path: &Path, cli: &Cli) -> Result<(), Error> {
     let limits = Limits::new(cli.global.max_bytes, cli.global.max_pixels);
     parse_header(path, &limits).map(|_| ())
+}
+
+pub fn view_command(paths: &[PathBuf], cli: &Cli, preview: bool) -> Result<i32, Error> {
+    if paths.is_empty() {
+        return Err(Error::usage("view requires at least one path"));
+    }
+    let options = DetectOptions::from(&cli.global);
+    let capability = detect_process(&options)?;
+
+    if !capability.graphics_allowed {
+        // On a TTY, keep metadata human-readable unless --json was requested.
+        if cli.global.json || !std::io::stdout().is_terminal() {
+            return metadata_command(paths, cli);
+        }
+        return human_summary(paths, cli);
+    }
+
+    if !cli.global.quiet {
+        for warning in &capability.warnings {
+            eprintln!("termview: warning: {}", sanitize_text(warning));
+        }
+    }
+
+    let cell_pixels = match &cli.global.cell_pixels {
+        Some(spec) => Some(parse_cell_pixels(spec)?),
+        None => None,
+    };
+    let geometry = Geometry::new(
+        terminal_size(),
+        cell_pixels,
+        cli.global.width,
+        cli.global.height,
+        cli.global.fit,
+        preview,
+    );
+    let ansi_enabled = match cli.global.ansi {
+        crate::cli::AnsiMode::Always => true,
+        crate::cli::AnsiMode::Never => false,
+        crate::cli::AnsiMode::Auto => {
+            std::env::var_os("NO_COLOR").is_none() && std::io::stdout().is_terminal()
+        }
+    };
+    let color_mode =
+        ColorMode::from_options(ansi_enabled, cli.global.colors, capability.color_depth)?;
+    let render_options = RenderOptions {
+        geometry,
+        color_mode,
+        background: parse_hex_color(&cli.global.background)?,
+        max_output_bytes: cli.global.max_output_bytes,
+    };
+    let backend = select_backend(capability.protocol)?;
+    let limits = Limits::new(cli.global.max_bytes, cli.global.max_pixels);
+
+    let mut sidecar_reports = Vec::new();
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    for (index, path) in paths.iter().enumerate() {
+        if index > 0 {
+            writeln!(out).map_err(Error::from_io)?;
+        }
+        let image = load_rgba(path, &limits)?;
+        let report = render_limited(backend.as_ref(), &image, &render_options, &mut out)?;
+        if cli.global.verbose {
+            eprintln!(
+                "termview: {}: {} -> {}x{} cells ({} bytes)",
+                sanitize_text(&path.display().to_string()),
+                report.protocol,
+                report.width_cells.unwrap_or(0),
+                report.height_cells.unwrap_or(0),
+                report.bytes_written
+            );
+        }
+        if cli.global.metadata_out.is_some() {
+            let terminal = capability.to_json_report().terminal;
+            let (meta, _) = build_metadata_report(path, &limits, &terminal, 0, false);
+            sidecar_reports.push(meta);
+        }
+    }
+    out.flush().map_err(Error::from_io)?;
+
+    if let Some(metadata_out) = &cli.global.metadata_out {
+        let payload = if sidecar_reports.len() == 1 {
+            serde_json::to_string(&sidecar_reports[0])?
+        } else {
+            serde_json::to_string(&sidecar_reports)?
+        };
+        std::fs::write(metadata_out, payload)?;
+    }
+    Ok(0)
+}
+
+fn human_summary(paths: &[PathBuf], cli: &Cli) -> Result<i32, Error> {
+    let limits = Limits::new(cli.global.max_bytes, cli.global.max_pixels);
+    let mut first_error = None;
+    for path in paths {
+        match parse_header(path, &limits) {
+            Ok((header, bytes)) => {
+                println!(
+                    "{}: {}x{} {} ({} bytes, graphics disabled)",
+                    path.display(),
+                    header.width,
+                    header.height,
+                    header.format.as_str(),
+                    bytes
+                );
+            }
+            Err(err) => {
+                eprintln!("termview: {}", sanitize_text(&err.to_string()));
+                if first_error.is_none() {
+                    first_error = Some(err.exit_code());
+                }
+            }
+        }
+    }
+    Ok(first_error.unwrap_or(0))
 }
