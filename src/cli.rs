@@ -56,9 +56,10 @@ pub enum Command {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
 #[value(rename_all = "lowercase")]
 pub enum ProtocolArg {
+    #[default]
     Auto,
     Kitty,
     Iterm2,
@@ -118,9 +119,10 @@ pub enum AnsiMode {
     Never,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
 #[value(rename_all = "lowercase")]
 pub enum AgentMode {
+    #[default]
     Auto,
     Metadata,
     Kitty,
