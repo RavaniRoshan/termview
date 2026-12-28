@@ -2,8 +2,10 @@
 #![allow(dead_code)]
 
 mod cli;
+mod commands;
 mod detect;
 mod error;
+mod image;
 mod output;
 
 use clap::Parser;
@@ -15,33 +17,35 @@ use output::sanitize::sanitize_text;
 
 fn main() {
     let cli = Cli::parse();
-    let code = match run(cli) {
-        Ok(()) => 0,
+    let code = match dispatch(cli) {
+        Ok(code) => code,
         Err(err) => {
-            let text = sanitize_text(&err.to_string());
-            eprintln!("termview: {text}");
+            eprintln!("termview: {}", sanitize_text(&err.to_string()));
             err.exit_code()
         }
     };
     std::process::exit(code);
 }
 
-fn run(cli: Cli) -> Result<(), Error> {
+fn dispatch(cli: Cli) -> Result<i32, Error> {
     let json_mode = cli.global.json;
-    let result = dispatch(cli);
-    if json_mode && let Err(err) = &result {
-        let report = Report::from_error(err);
-        println!("{}", serde_json::to_string(&report)?);
+    match dispatch_inner(cli, json_mode) {
+        Ok(code) => Ok(code),
+        Err(err) => {
+            if json_mode {
+                println!("{}", serde_json::to_string(&Report::from_error(&err))?);
+            }
+            Err(err)
+        }
     }
-    result
 }
 
-fn dispatch(cli: Cli) -> Result<(), Error> {
+fn dispatch_inner(cli: Cli, json_mode: bool) -> Result<i32, Error> {
     cli.global.validate()?;
     let mut options = DetectOptions::from(&cli.global);
     // For image commands, --json is a shorthand for metadata-only output.
     // For detect/doctor it is only the report format.
-    if cli.global.json
+    if json_mode
         && matches!(
             cli.command,
             Command::View { .. } | Command::Preview { .. } | Command::Metadata { .. }
@@ -52,26 +56,28 @@ fn dispatch(cli: Cli) -> Result<(), Error> {
     match cli.command {
         Command::Detect => {
             let report = detect_process(&options)?;
-            if cli.global.json {
+            if json_mode {
                 println!("{}", serde_json::to_string(&report.to_json_report())?);
             } else {
                 print!("{}", report.render_human("termview detect"));
             }
-            Ok(())
+            Ok(0)
         }
         Command::Doctor => {
             let report = detect_process(&options)?;
-            if cli.global.json {
+            if json_mode {
                 println!("{}", serde_json::to_string(&report.to_json_report())?);
             } else {
                 print!("{}", report.render_human("termview doctor"));
                 print_extra_doctor_checks(&report);
             }
-            Ok(())
+            Ok(0)
         }
-        Command::Metadata { .. } | Command::IsImage { .. } => Err(Error::internal(
-            "image metadata lands in cycle 2 (not built in this slice)",
-        )),
+        Command::Metadata { ref paths } => commands::metadata_command(paths, &cli),
+        Command::IsImage { ref path } => {
+            commands::is_image_command(path, &cli)?;
+            Ok(0)
+        }
         Command::View { .. } | Command::Preview { .. } => Err(Error::internal(
             "character rendering lands in cycle 3 (not built in this slice)",
         )),

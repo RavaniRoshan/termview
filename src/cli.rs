@@ -200,6 +200,9 @@ pub struct GlobalArgs {
     /// Verbose diagnostics on stderr.
     #[arg(long, global = true)]
     pub verbose: bool,
+    /// Include timing measurements in JSON reports.
+    #[arg(long, global = true)]
+    pub timing: bool,
     /// Write JSON metadata to a sidecar file while emitting graphics.
     #[arg(long, global = true)]
     pub metadata_out: Option<PathBuf>,
